@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>har-redact — Local HAR Sanitizer &amp; Endpoint Extractor</title>
+  <style>
+    :root { --bg:#f8fafc; --card:#fff; --border:#e2e8f0; --fg:#0f172a; --muted:#64748b; --subtle:#f1f5f9; --primary:#2563eb; --pfg:#fff; --ok:#15803d; --bad:#b91c1c; --link:#1d4ed8; }
+    @media (prefers-color-scheme: dark) { :root { --bg:#0b1120; --card:#111827; --border:#1f2937; --fg:#f1f5f9; --muted:#94a3b8; --subtle:#1e293b; --primary:#3b82f6; --pfg:#0b1120; --ok:#4ade80; --bad:#f87171; --link:#60a5fa; } }
+    *{box-sizing:border-box} body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC",sans-serif;background:var(--bg);color:var(--fg);font-size:14px;line-height:1.5}
+    a{color:var(--link);text-decoration:none} a:hover{text-decoration:underline}
+    .wrap{max-width:1100px;margin:0 auto;padding:24px 16px 48px}
+    header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:12px;padding-bottom:16px;border-bottom:1px solid var(--border)}
+    h1{margin:0;font-size:24px} .sub{margin:4px 0 0;color:var(--muted)}
+    .seg{display:inline-flex;padding:3px;border:1px solid var(--border);border-radius:9px;background:var(--subtle)}
+    .seg button{border:0;background:transparent;color:var(--muted);padding:6px 11px;border-radius:6px;font-weight:600;cursor:pointer;font-size:13px}
+    .seg button.active{background:var(--primary);color:var(--pfg)}
+    .controls,.btn-row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+    .btn,.btn-link{padding:6px 11px;border:1px solid var(--border);border-radius:8px;background:var(--card);color:var(--fg);font-size:12px;cursor:pointer;font-weight:600}
+    .kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin:16px 0}
+    .kpi{background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px}
+    .kpi-label{font-size:12px;color:var(--muted)} .kpi-val{font-size:22px;font-weight:700}
+    .grid{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+    @media(max-width:820px){.grid{grid-template-columns:1fr}}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:16px}
+    textarea{width:100%;min-height:260px;padding:10px;border:1px solid var(--border);border-radius:8px;background:var(--bg);color:var(--fg);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px}
+    table{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:8px}
+    th,td{padding:6px 8px;border-bottom:1px solid var(--border);text-align:left}
+    footer{text-align:center;color:var(--muted);font-size:12px;margin-top:26px}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div><h1>har-redact</h1><p class="sub" id="sub"></p></div>
+      <div class="controls">
+        <div class="seg"><button id="lang-en" type="button">EN</button><button id="lang-zh" type="button">中文</button></div>
+        <a class="btn-link" href="https://github.com/dengking-lab/har-redact" target="_blank" rel="noopener">GitHub</a>
+      </div>
+    </header>
+    <div class="btn-row" style="margin-top:14px;">
+      <button class="btn" id="btn-demo" type="button"></button>
+      <button class="btn" id="btn-file" type="button"></button>
+      <input id="file-in" type="file" accept=".har,.json" style="display:none" />
+      <button class="btn" id="btn-dl" type="button"></button>
+    </div>
+    <div class="kpis" id="kpis"></div>
+    <div class="grid">
+      <section class="card"><strong id="lbl-in" style="display:block;margin-bottom:8px;"></strong><textarea id="in" spellcheck="false"></textarea></section>
+      <section class="card"><strong id="lbl-out" style="display:block;margin-bottom:8px;"></strong><textarea id="out" readonly spellcheck="false"></textarea></section>
+    </div>
+    <section class="card" style="margin-top:16px;">
+      <strong id="lbl-eps"></strong>
+      <div id="eps"></div>
+    </section>
+    <footer id="footer"></footer>
+  </div>
+  <script>
+    const DEMO = JSON.stringify({
+      log: {
+        entries: [
+          {
+            request: {
+              method: "GET",
+              url: "https://api.example.com/v1/users/1042?token=demo_query_secret&page=1",
+              headers: [{ name: "Authorization", value: "Bearer demo_placeholder_token_value" }, { name: "Cookie", value: "sid=demo_cookie" }],
+              cookies: [{ name: "sid", value: "demo_cookie" }],
+              queryString: [{ name: "token", value: "demo_query_secret" }, { name: "page", value: "1" }]
+            },
+            response: {
+              status: 200,
+              headers: [{ name: "Set-Cookie", value: "sid=new_demo" }],
+              cookies: [{ name: "sid", value: "new_demo" }],
+              content: { mimeType: "application/json", text: JSON.stringify({ id: 1042, email: "alice@example.com", role: "admin" }) }
+            }
+          },
+          {
+            request: { method: "GET", url: "https://cdn.example.com/assets/logo.png", headers: [] },
+            response: { status: 200, headers: [], content: { mimeType: "image/png", text: "data" } }
+          }
+        ]
+      }
+    }, null, 2);
+    const SENS_HDR = new Set(["authorization","proxy-authorization","cookie","set-cookie","x-api-key","x-auth-token","x-csrf-token","x-xsrf-token","x-session-id"]);
+    const SENS_KEY = new Set(["token","access_token","refresh_token","api_key","apikey","key","secret","password","session","auth","jwt","csrf"]);
+    const STATIC_RE = /\.(?:png|jpe?g|gif|webp|svg|ico|woff2?|css|map|mp4|webm|mp3)(?:\?|$)/i;
+    const EMAIL_RE = /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g;
+    const BEARER_RE = /(Bearer\s+)[A-Za-z0-9._\-+/=]{8,}/gi;
+    const JWT_RE = /\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{6,}\b/g;
+    const UI = {
+      en: { sub: "Scrub credentials, cookies, emails & static assets from .har files 100% locally (zero uploads).", demo: "Load demo HAR", file: "Open local .har", dl: "Download sanitized JSON", input: "Raw HAR JSON", output: "Sanitized HAR JSON", eps: "Deduplicated API Endpoints", kpis: ["Entries Kept", "Static Dropped", "Secrets Redacted", "Token Savings"], cols: ["Method", "Host", "Normalized Path", "Status"], err: "Paste valid HAR JSON to sanitize.", footer: 'Zero-dependency · MIT License · <a href="https://github.com/dengking-lab/har-redact">har-redact</a>' },
+      zh: { sub: "在本地浏览器清洗 .har 抓包中的凭证、Cookie、邮箱与静态资源噪音（零上传）。", demo: "加载示例 HAR", file: "打开本地 .har", dl: "下载脱敏 JSON", input: "原始 HAR JSON", output: "脱敏后 HAR JSON", eps: "去重后的 API 接口摘要", kpis: ["保留请求", "移除静态资源", "脱敏敏感项", "Token 节省"], cols: ["方法", "Host", "规范化路径", "状态码"], err: "请输入有效的 HAR JSON。", footer: '零依赖 · MIT 协议 · <a href="https://github.com/dengking-lab/har-redact">har-redact</a>' }
+    };
+    const params = new URLSearchParams(location.search);
+    let lang = (params.get("lang") || "").toLowerCase().startsWith("zh") ? "zh" : "en";
+    let lastClean = "";
+    const esc = (s) => String(s || "").replace(/[&<>"']/g, (m) => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    function scrubStr(s, cnt) {
+      let out = String(s || "");
+      out = out.replace(JWT_RE, () => { cnt.n++; return "[REDACTED_JWT]"; });
+      out = out.replace(BEARER_RE, (_, p) => { cnt.n++; return p + "[REDACTED_TOKEN]"; });
+      out = out.replace(EMAIL_RE, () => { cnt.n++; return "[REDACTED_EMAIL]"; });
+      return out;
+    }
+    function scrubUrl(u, cnt) {
+      try {
+        const parsed = new URL(u);
+        for (const [k, v] of [...parsed.searchParams.entries()]) {
+          if (SENS_KEY.has(k.toLowerCase()) && v) { parsed.searchParams.set(k, "[REDACTED]"); cnt.n++; }
+        }
+        return parsed.toString();
+      } catch { return scrubStr(u, cnt); }
+    }
+    function normPath(p) {
+      return p.split("/").map((seg) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(seg) ? "{uuid}" : (/^\d{2,}$/.test(seg) ? "{id}" : seg)).join("/") || "/";
+    }
+    function render() {
+      const t = UI[lang];
+      document.documentElement.lang = lang;
+      document.getElementById("lang-en").classList.toggle("active", lang === "en");
+      document.getElementById("lang-zh").classList.toggle("active", lang === "zh");
+      document.getElementById("sub").textContent = t.sub;
+      document.getElementById("btn-demo").textContent = t.demo;
+      document.getElementById("btn-file").textContent = t.file;
+      document.getElementById("btn-dl").textContent = t.dl;
+      document.getElementById("lbl-in").textContent = t.input;
+      document.getElementById("lbl-out").textContent = t.output;
+      document.getElementById("lbl-eps").textContent = t.eps;
+      document.getElementById("footer").innerHTML = t.footer;
+      const raw = document.getElementById("in").value;
+      let data;
+      try { data = JSON.parse(raw); } catch {
+        document.getElementById("out").value = t.err;
+        document.getElementById("kpis").innerHTML = "";
+        document.getElementById("eps").innerHTML = "";
+        lastClean = "";
+        return;
+      }
+      const cnt = { n: 0 };
+      let dropped = 0;
+      const entries = (data.log && Array.isArray(data.log.entries)) ? data.log.entries : [];
+      const kept = [];
+      const epMap = new Map();
+      for (const e of entries) {
+        const req = e.request || {};
+        const resp = e.response || {};
+        const mime = String((resp.content && resp.content.mimeType) || "").toLowerCase();
+        if (STATIC_RE.test(req.url || "") || mime.startsWith("image/") || mime.startsWith("font/") || mime.startsWith("text/css")) { dropped++; continue; }
+        if (req.url) req.url = scrubUrl(req.url, cnt);
+        [req.headers || [], resp.headers || []].forEach((list) => list.forEach((h) => {
+          if (SENS_HDR.has(String(h.name || "").toLowerCase())) { if (h.value) cnt.n++; h.value = "[REDACTED]"; }
+          else if (h.value) h.value = scrubStr(h.value, cnt);
+        }));
+        if (Array.isArray(req.cookies) && req.cookies.length) { cnt.n += req.cookies.length; req.cookies = []; }
+        if (Array.isArray(resp.cookies) && resp.cookies.length) { cnt.n += resp.cookies.length; resp.cookies = []; }
+        if (Array.isArray(req.queryString)) req.queryString.forEach((q) => { if (SENS_KEY.has(String(q.name || "").toLowerCase()) && q.value) { cnt.n++; q.value = "[REDACTED]"; } });
+        if (resp.content && typeof resp.content.text === "string") resp.content.text = scrubStr(resp.content.text, cnt);
+        if (req.postData && typeof req.postData.text === "string") req.postData.text = scrubStr(req.postData.text, cnt);
+        kept.push(e);
+        try {
+          const u = new URL(req.url);
+          const np = normPath(u.pathname);
+          const k = `${req.method || "GET"} ${u.host}${np}`;
+          if (!epMap.has(k)) epMap.set(k, { method: req.method || "GET", host: u.host, path: np, status: resp.status || "" });
+        } catch {}
+      }
+      if (data.log) data.log.entries = kept;
+      lastClean = JSON.stringify(data, null, 2);
+      document.getElementById("out").value = lastClean;
+      const rawTok = Math.ceil(raw.length / 4);
+      const clnTok = Math.ceil(lastClean.length / 4);
+      const pct = rawTok ? `${Math.max(0, Math.round((1 - clnTok / rawTok) * 100))}%` : "0%";
+      const vals = [kept.length, dropped, cnt.n, pct];
+      document.getElementById("kpis").innerHTML = t.kpis.map((lbl, i) => `<div class="kpi"><div class="kpi-label">${esc(lbl)}</div><div class="kpi-val">${esc(vals[i])}</div></div>`).join("");
+      const rows = [...epMap.values()].map((r) => `<tr><td><code>${esc(r.method)}</code></td><td><code>${esc(r.host)}</code></td><td><code>${esc(r.path)}</code></td><td>${esc(r.status)}</td></tr>`).join("");
+      document.getElementById("eps").innerHTML = `<table><thead><tr>${t.cols.map((c) => `<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>${rows}</tbody></table>`;
+    }
+    document.getElementById("lang-en").addEventListener("click", () => { lang = "en"; render(); });
+    document.getElementById("lang-zh").addEventListener("click", () => { lang = "zh"; render(); });
+    document.getElementById("btn-demo").addEventListener("click", () => { document.getElementById("in").value = DEMO; render(); });
+    document.getElementById("btn-file").addEventListener("click", () => document.getElementById("file-in").click());
+    document.getElementById("file-in").addEventListener("change", async (e) => { const f = e.target.files[0]; if (!f) return; document.getElementById("in").value = await f.text(); render(); });
+    document.getElementById("btn-dl").addEventListener("click", () => {
+      if (!lastClean) return;
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([lastClean], { type: "application/json" }));
+      a.download = "sanitized.har";
+      a.click();
+    });
+    document.getElementById("in").addEventListener("input", render);
+    document.getElementById("in").value = DEMO;
+    render();
+  </script>
+</body>
+</html>
