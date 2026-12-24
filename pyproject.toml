@@ -1,6 +1,6 @@
 [project]
 name = "har-redact"
-version = "0.1.0"
+version = "0.1.1"
 description = "Zero-dependency HAR/HTTP traffic sanitizer, secret scrubber & minimal endpoint extractor for AI coding agents."
 readme = "README.md"
 license = { text = "MIT" }

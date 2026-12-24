@@ -14,36 +14,198 @@ PROTOCOL_VERSION = "2024-11-05"
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "redact_har_json",
-        "description": "Scrub cookies, auth headers, query secrets, JWTs, API keys, emails, and static asset bloat from a HAR JSON object.",
+        "title": "Redact Secrets From HAR JSON",
+        "description": (
+            "Scrub cookies, authorization headers, sensitive query parameters, JWTs, API keys, optional email addresses, "
+            "and static-asset bloat from an HTTP Archive (HAR) JSON object, returning redaction statistics and the sanitized HAR. "
+            "Use this to produce a safe HAR copy before sharing; use check_har_leaks to audit without modifying, "
+            "or extract_endpoints_summary to compress endpoints into compact schemas. Pure in-memory read-only transform; "
+            "returns an error if har is missing or not a JSON object."
+        ),
+        "annotations": {
+            "title": "Redact Secrets From HAR JSON",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
         "inputSchema": {
             "type": "object",
             "properties": {
-                "har": {"type": "object"},
-                "drop_static": {"type": "boolean", "default": True},
-                "redact_emails": {"type": "boolean", "default": True},
+                "har": {
+                    "type": "object",
+                    "description": "Parsed HTTP Archive (HAR) JSON object containing a top-level 'log.entries' array.",
+                },
+                "drop_static": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "Remove static assets (images, fonts, CSS, JS) to reduce token bloat.",
+                },
+                "redact_emails": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "Replace email addresses found in request/response payloads with redaction markers.",
+                },
             },
             "required": ["har"],
+            "additionalProperties": False,
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {
+                "stats": {
+                    "type": "object",
+                    "properties": {
+                        "entries_in": {"type": "integer"},
+                        "entries_out": {"type": "integer"},
+                        "dropped_static": {"type": "integer"},
+                        "redactions": {"type": "object", "additionalProperties": {"type": "integer"}},
+                        "total_redactions": {"type": "integer"},
+                        "raw_tokens": {"type": "integer"},
+                        "sanitized_tokens": {"type": "integer"},
+                        "token_savings_pct": {"type": "number"},
+                    },
+                    "required": [
+                        "entries_in",
+                        "entries_out",
+                        "dropped_static",
+                        "redactions",
+                        "total_redactions",
+                        "raw_tokens",
+                        "sanitized_tokens",
+                        "token_savings_pct",
+                    ],
+                    "description": "Summary counts and estimated token savings from sanitization.",
+                },
+                "sanitized": {
+                    "type": "object",
+                    "description": "Sanitized copy of the input HAR JSON object.",
+                },
+            },
+            "required": ["stats", "sanitized"],
         },
     },
     {
         "name": "extract_endpoints_summary",
-        "description": "Deduplicate normalized API endpoints from a HAR JSON object and return compact method, status, and JSON key schemas.",
+        "title": "Extract Normalized HAR Endpoint Summary",
+        "description": (
+            "Deduplicate normalized API endpoints from a HAR JSON object and return compact summaries containing HTTP method, "
+            "host, parameterized path template, call count, status codes, query parameter names, and request/response JSON keys. "
+            "Use this to map an API surface with minimal tokens; use redact_har_json for a sanitized HAR copy, "
+            "or check_har_leaks to detect unredacted credentials. Pure in-memory read-only analysis; returns an error if har is not an object."
+        ),
+        "annotations": {
+            "title": "Extract Normalized HAR Endpoint Summary",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
         "inputSchema": {
             "type": "object",
-            "properties": {"har": {"type": "object"}, "drop_static": {"type": "boolean", "default": True}},
+            "properties": {
+                "har": {
+                    "type": "object",
+                    "description": "Parsed HTTP Archive (HAR) JSON object containing a top-level 'log.entries' array.",
+                },
+                "drop_static": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "Exclude static assets (images, fonts, CSS, JS) from endpoint aggregation.",
+                },
+            },
             "required": ["har"],
+            "additionalProperties": False,
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {
+                "endpoints": {
+                    "type": "array",
+                    "description": "Deduplicated API endpoint summaries.",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "method": {"type": "string"},
+                            "host": {"type": "string"},
+                            "path": {"type": "string"},
+                            "calls": {"type": "integer"},
+                            "statuses": {"type": "array", "items": {"type": "integer"}},
+                            "query_params": {"type": "array", "items": {"type": "string"}},
+                            "req_keys": {"type": "array", "items": {"type": "string"}},
+                            "resp_keys": {"type": "array", "items": {"type": "string"}},
+                        },
+                        "required": ["method", "host", "path", "calls", "statuses", "query_params", "req_keys", "resp_keys"],
+                    },
+                }
+            },
+            "required": ["endpoints"],
         },
     },
     {
         "name": "check_har_leaks",
-        "description": "Inspect a HAR JSON object for unredacted auth headers, cookies, JWTs, or API keys before sharing with coding agents.",
-        "inputSchema": {"type": "object", "properties": {"har": {"type": "object"}}, "required": ["har"]},
+        "title": "Check HAR JSON for Credential Leaks",
+        "description": (
+            "Inspect a HAR JSON object for unredacted sensitive headers, cookies, query parameters, JWTs, or API keys "
+            "before sharing traffic captures with coding agents or teammates. Use this to verify a HAR is clean; "
+            "use redact_har_json to scrub secrets, or extract_endpoints_summary to summarize API routes. "
+            "Pure in-memory read-only check that strips query strings from reported URLs; returns an error if har is not an object."
+        ),
+        "annotations": {
+            "title": "Check HAR JSON for Credential Leaks",
+            "readOnlyHint": True,
+            "destructiveHint": False,
+            "idempotentHint": True,
+            "openWorldHint": False,
+        },
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "har": {
+                    "type": "object",
+                    "description": "Parsed HTTP Archive (HAR) JSON object to audit for unredacted secrets.",
+                }
+            },
+            "required": ["har"],
+            "additionalProperties": False,
+        },
+        "outputSchema": {
+            "type": "object",
+            "properties": {
+                "ok": {"type": "boolean", "description": "True when zero unredacted credential leaks are found."},
+                "leaks": {
+                    "type": "array",
+                    "description": "Detected unredacted credential locations (secret values and query strings omitted).",
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "entry": {"type": "string"},
+                            "kind": {"type": "string", "enum": ["header", "cookie", "query_param", "jwt", "api_key"]},
+                            "field": {"type": "string"},
+                            "url": {"type": "string"},
+                        },
+                        "required": ["entry", "kind", "field", "url"],
+                    },
+                },
+            },
+            "required": ["leaks", "ok"],
+        },
     },
 ]
 
 
-def _text_res(text: str, *, is_error: bool = False) -> dict[str, Any]:
-    return {"content": [{"type": "text", "text": text}], "isError": is_error}
+def _require_har_object(args: dict[str, Any]) -> dict[str, Any]:
+    har = args["har"]
+    if not isinstance(har, dict):
+        raise ValueError("Invalid 'har' argument; expected a JSON object.")
+    return har
+
+
+def _text_res(text: str, *, is_error: bool = False, structured: dict[str, Any] | None = None) -> dict[str, Any]:
+    res: dict[str, Any] = {"content": [{"type": "text", "text": text}], "isError": is_error}
+    if structured is not None and not is_error:
+        res["structuredContent"] = structured
+    return res
 
 
 def handle_message(msg: dict[str, Any]) -> dict[str, Any] | None:
@@ -63,14 +225,16 @@ def handle_message(msg: dict[str, Any]) -> dict[str, Any] | None:
         args = params.get("arguments") or {}
         try:
             if name == "redact_har_json":
-                cleaned, stats = redact_har(dict(args["har"]), drop_static=bool(args.get("drop_static", True)), redact_emails=bool(args.get("redact_emails", True)))
-                return {"jsonrpc": "2.0", "id": mid, "result": _text_res(json.dumps({"stats": stats, "sanitized": cleaned}, indent=2))}
+                cleaned, stats = redact_har(_require_har_object(args), drop_static=bool(args.get("drop_static", True)), redact_emails=bool(args.get("redact_emails", True)))
+                payload = {"stats": stats, "sanitized": cleaned}
+                return {"jsonrpc": "2.0", "id": mid, "result": _text_res(json.dumps(payload, indent=2), structured=payload)}
             if name == "extract_endpoints_summary":
-                eps = extract_endpoints(dict(args["har"]), drop_static=bool(args.get("drop_static", True)))
-                return {"jsonrpc": "2.0", "id": mid, "result": _text_res(json.dumps(eps, indent=2))}
+                eps = extract_endpoints(_require_har_object(args), drop_static=bool(args.get("drop_static", True)))
+                return {"jsonrpc": "2.0", "id": mid, "result": _text_res(json.dumps(eps, indent=2), structured={"endpoints": eps})}
             if name == "check_har_leaks":
-                leaks = check_leaks(dict(args["har"]))
-                return {"jsonrpc": "2.0", "id": mid, "result": _text_res(json.dumps({"leaks": leaks, "ok": len(leaks) == 0}, indent=2))}
+                leaks = check_leaks(_require_har_object(args))
+                payload = {"leaks": leaks, "ok": len(leaks) == 0}
+                return {"jsonrpc": "2.0", "id": mid, "result": _text_res(json.dumps(payload, indent=2), structured=payload)}
             return {"jsonrpc": "2.0", "id": mid, "result": _text_res(f"Unknown tool: {name}", is_error=True)}
         except (KeyError, ValueError, TypeError) as exc:
             return {"jsonrpc": "2.0", "id": mid, "result": _text_res(str(exc), is_error=True)}
