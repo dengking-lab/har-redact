@@ -40,6 +40,17 @@ python3 -m har_redact mcp
 - [`compose-sec-lint`](https://github.com/dengking-lab/compose-sec-lint) — Zero-dependency Dockerfile & Compose security linter
 - [`skill-guard`](https://github.com/dengking-lab/skill-guard) — Prompt-injection & security scanner for `SKILL.md`
 
+## Glama MCP Server Listing
+
+[![dengking-lab/har-redact MCP server](https://glama.ai/mcp/servers/dengking-lab/har-redact/badges/score.svg)](https://glama.ai/mcp/servers/dengking-lab/har-redact)
+
+`har-redact` is listed on [Glama MCP Servers](https://glama.ai/mcp/servers/dengking-lab/har-redact), where you can:
+
+- Browse the server's tools and check its quality score.
+- Test the server online using [MCP Inspector](https://glama.ai/mcp/inspector).
+
+A hardened non-root `Dockerfile` and `glama.json` are included in the repository root.
+
 ## License
 
 MIT © 2026 [dengking-lab](https://github.com/dengking-lab)
