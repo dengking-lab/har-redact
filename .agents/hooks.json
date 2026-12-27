@@ -1,0 +1,25 @@
+{
+  "dengking-push-guard": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 -c 'import json,sys; d=json.load(sys.stdin); cmd=d.get(\"toolCall\",{}).get(\"args\",{}).get(\"CommandLine\",\"\"); print(json.dumps({\"decision\":\"force_ask\",\"reason\":\"dengking-lab policy: confirm before git push\"} if \"git push\" in cmd else {\"decision\":\"allow\"}))'",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "dengking-unittest-stop-gate": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "python3 -c 'import json,os,subprocess,sys; d=json.load(sys.stdin); cwd=d.get(\"cwd\",\".\"); print(json.dumps({\"decision\":\"allow\"})) if (d.get(\"continuationActive\") or not os.path.isdir(os.path.join(cwd,\"tests\"))) else (print(json.dumps({\"decision\":\"allow\"})) if subprocess.run([\"python3\",\"-m\",\"unittest\",\"discover\",\"-s\",\"tests\"],cwd=cwd,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode==0 else print(json.dumps({\"decision\":\"continue\",\"reason\":\"Unit tests failed. Fix failing tests before stopping.\"})))'",
+        "timeout": 25
+      }
+    ]
+  }
+}
